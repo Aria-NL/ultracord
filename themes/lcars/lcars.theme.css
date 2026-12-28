@@ -1,0 +1,517 @@
+/**
+ * @name LCARS
+ * @description 2400s Starfleet LCARS interface: Picard-era split Starfleet insignia, astrometrics arcs, UI-aligned side and top LCARS rails, message-box harmonic wave, and LCARS cursor brackets.
+ * @author Aria_NL
+ * @tags retro, space
+ * @version 1.0.0
+ * @mode dark
+ */
+
+:root {
+    --app-frame-background: rgb(0 0 0 / 0%);
+    --app-frame-border: #00000000;
+
+    --bg-tertiary: rgb(4 3 8 / 14%);
+    --bg-secondary: rgb(8 6 12 / 10%);
+    --bg-primary: rgb(5 4 9 / 6%);
+    --bg-elevated: rgb(16 12 22 / 96%);
+    --modal-background: rgb(12 9 18 / 98%);
+    --modal-footer-background: rgb(8 6 14 / 98%);
+
+    --accent-color: #ff9900;
+    --text-normal: #ffe8cc;
+    --text-muted: #cc99cc;
+    --ui-border-color: rgb(255 153 0 / 28%);
+    --radius-scale: 1.75;
+
+    --card-background-default: rgb(14 10 20 / 76%);
+    --card-primary-bg: rgb(14 10 20 / 76%);
+    --card-secondary-bg: rgb(22 16 30 / 82%);
+    --channeltextarea-background: rgb(14 10 20 / 42%);
+    --input-background-default: rgb(14 10 20 / 56%);
+    --input-border-default: #cc99cc;
+
+    --background-mod-subtle: rgb(255 153 0 / 10%);
+    --background-mod-normal: rgb(255 153 0 / 18%);
+    --background-mod-strong: rgb(255 153 0 / 26%);
+    --background-modifier-active: rgb(255 153 0 / 22%);
+    --background-modifier-selected: rgb(153 153 255 / 22%);
+
+    --button-filled-brand-background: #ff9900;
+    --button-filled-brand-background-hover: #ffbb55;
+    --button-filled-brand-background-active: #cc7700;
+    --button-filled-brand-text: #050409;
+
+    --control-primary-background-default: #ff9900;
+    --control-primary-background-hover: #ffbb55;
+    --control-primary-background-active: #cc7700;
+    --control-primary-text-default: #050409;
+
+    --header-primary: #ffcc99;
+    --header-secondary: #cc99cc;
+    --text-brand: #ff9900;
+    --icon-brand: #ff9900;
+    --text-link: #9999ff;
+    --mention-foreground: #ffcc99;
+    --mention-background: rgb(255 153 0 / 20%);
+    --focus-primary: #ff9900;
+    --channels-default: #d8b4dd;
+    --interactive-text-hover: #ffe8cc;
+    --interactive-text-active: #ff9900;
+
+    --border-faint: rgb(204 153 204 / 20%);
+    --border-normal: rgb(255 153 0 / 30%);
+    --border-strong: #ff9900;
+    --app-border-frame: #ff9900;
+}
+
+/* The user panel is see-through, so the lists end above it instead of going under. */
+#rail-nav {
+    padding-bottom: 28px;
+    overflow: hidden;
+}
+
+#sidebar-nav {
+    padding-bottom: 16px;
+    overflow: hidden;
+}
+
+/* Discord's frame line, redrawn to end there too: its top and corner, then the divider. */
+#app-body::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 71px;
+    right: 0;
+    height: 24px;
+    border-color: rgb(255 255 255 / 6%);
+    border-top-width: 1dpx;
+    border-left-width: 1dpx;
+    border-radius: 12px 0 0 0;
+}
+
+#rail-nav::after {
+    content: "";
+    position: absolute;
+    top: 24px;
+    right: 0;
+    bottom: 28px;
+    width: 1dpx;
+    background: rgb(255 255 255 / 6%);
+}
+
+@shader background {
+    fn hash2(p: vec2f) -> f32 {
+        return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453);
+    }
+
+    fn rot2(a: f32) -> mat2x2<f32> {
+        let c = cos(a);
+        let s = sin(a);
+        return mat2x2<f32>(vec2f(c, -s), vec2f(s, c));
+    }
+
+    fn sdBox(p: vec2f, b: vec2f) -> f32 {
+        let d = abs(p) - b;
+        return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0);
+    }
+
+    fn smax(a: f32, b: f32, k: f32) -> f32 {
+        let h = max(k - abs(a - b), 0.0) / k;
+        return max(a, b) + h * h * k * 0.25;
+    }
+
+    fn sdRoundBox(p: vec2f, b: vec2f, r: f32) -> f32 {
+        let q = abs(p) - b + vec2f(r);
+        return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    }
+
+    fn sdPill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {
+        let pa = p - a;
+        let ba = b - a;
+        let denom = max(dot(ba, ba), 0.0001);
+        let h = clamp(dot(pa, ba) / denom, 0.0, 1.0);
+        return length(pa - ba * h) - r;
+    }
+
+    fn sdRect(p: vec2f, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
+        let c = vec2f((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+        let b = vec2f((x1 - x0) * 0.5, (y1 - y0) * 0.5);
+        return sdBox(p - c, b);
+    }
+
+    // Top-left LCARS elbow curving from the left margin rail into the top margin strip.
+    fn sdTopLeftElbow(
+        p: vec2f,
+        x0: f32,
+        x1: f32,
+        y0: f32,
+        y1: f32,
+        barH: f32,
+        barEnd: f32,
+        outerR: f32,
+        innerR: f32
+    ) -> f32 {
+        var dOuter = sdRect(p, x0, y0, barEnd, y1);
+        let cOut = p - vec2f(x0 + outerR, y0 + outerR);
+        if (cOut.x < 0.0 && cOut.y < 0.0) {
+            dOuter = length(cOut) - outerR;
+        }
+        let dCut = sdRoundBox(
+            p - vec2f(x1 + 300.0, (y0 + barH) + 300.0),
+            vec2f(300.0, 300.0),
+            innerR
+        );
+        return max(dOuter, -dCut);
+    }
+
+    // Miniature LCARS curved bracket `[` (dir = 1.0) or `]` (dir = -1.0) for the cursor.
+    fn sdBracket(
+        p: vec2f,
+        spineX: f32,
+        midY: f32,
+        armW: f32,
+        halfH: f32,
+        thick: f32,
+        armThick: f32,
+        outerR: f32,
+        innerR: f32,
+        dir: f32
+    ) -> f32 {
+        let q = vec2f(dir * (p.x - spineX), abs(p.y - midY));
+        let dOuter = max(
+            sdRoundBox(q - vec2f(armW * 0.5 + 20.0, 0.0), vec2f(armW * 0.5 + 20.0, halfH), outerR),
+            q.x - armW
+        );
+        let dCut = sdRoundBox(
+            q - vec2f(thick + 40.0, 0.0),
+            vec2f(40.0, max(halfH - armThick, 1.0)),
+            innerR
+        );
+        return max(dOuter, -dCut);
+    }
+
+    fn lcarsCol(slot: u32) -> vec3f {
+        let s = slot % 5u;
+        if (s == 0u) { return vec3f(1.00, 0.60, 0.00); } // Starfleet Amber
+        if (s == 1u) { return vec3f(0.60, 0.65, 1.00); } // 2400s Periwinkle
+        if (s == 2u) { return vec3f(0.80, 0.60, 0.80); } // Lavender
+        if (s == 3u) { return vec3f(1.00, 0.62, 0.42); } // Peach
+        return vec3f(0.82, 0.42, 0.44);                  // Terracotta Rose
+    }
+
+    @fragment
+    fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+        // Layout pixels follow the window's scale, which is well under 1 on the site's previews.
+        let s = max(sunbird.scale, 0.01);
+        let size = max(sunbird.resolution / s, vec2f(320.0, 240.0));
+        let p = pos.xy / s;
+        let t = sunbird.time;
+        let minDim = min(size.x, size.y);
+
+        // 2400s Picard-era LCARS palette.
+        let amber = vec3f(1.00, 0.60, 0.00);
+        let peach = vec3f(1.00, 0.62, 0.42);
+        let cream = vec3f(1.00, 0.84, 0.66);
+        let lavender = vec3f(0.80, 0.60, 0.80);
+        let periwinkle = vec3f(0.58, 0.66, 1.00);
+        let rose = vec3f(0.82, 0.42, 0.44);
+        let slate = vec3f(0.66, 0.72, 0.82);
+        let commsCyan = vec3f(0.32, 0.84, 1.00);
+        let redAlert = vec3f(1.00, 0.16, 0.16);
+
+        // Discord-reactive signals with smooth attack/decay envelopes.
+        let sAge = max(sunbird.sent, 0.0);
+        let sentEnv = clamp(smoothstep(0.0, 0.07, sAge) * exp(-sAge * 1.05) * 1.12, 0.0, 1.0);
+        let sentBloom = clamp(smoothstep(0.0, 0.10, sAge) * exp(-sAge * 0.72) * 1.10, 0.0, 1.0);
+        let tAge = max(sunbird.typing, 0.0);
+        let chatter = clamp(smoothstep(0.0, 0.18, tAge) * exp(-tAge * 0.65) * 1.25, 0.0, 1.0);
+        let aAge = max(min(sunbird.mention, sunbird.dm), 0.0);
+        let alert = clamp(smoothstep(0.0, 0.16, aAge) * exp(-aAge * 0.55) * 1.2, 0.0, 1.0);
+        let voiceEase = clamp(sunbird.voice_changed, 0.0, 1.0);
+        let inVoice = mix(1.0 - sunbird.in_voice, sunbird.in_voice, voiceEase);
+        let alertWave = 0.5 + 0.5 * sin(t * 7.5);
+
+        // 1. Atmospheric deep-space gradient & two-layer drifting starfield.
+        let center = vec2f(size.x * 0.53, size.y * 0.45);
+        let rel = p - center;
+        let bgRad = length(rel / max(minDim * 0.75, 1.0));
+        let nebulaCore = mix(vec3f(0.032, 0.036, 0.082), vec3f(0.014, 0.012, 0.030), clamp(bgRad, 0.0, 1.0));
+        let consoleGlow = vec3f(0.028, 0.018, 0.044) * exp(-abs(p.y - (size.y - 44.0)) * 0.008);
+        var color = nebulaCore + consoleGlow;
+
+        let starDrift1 = p + vec2f(t * 3.8, t * 1.3);
+        let starCell1 = floor(starDrift1 / 24.0);
+        let starLocal1 = fract(starDrift1 / 24.0) - 0.5;
+        let starRnd1 = hash2(starCell1);
+        if (starRnd1 > 0.87) {
+            let offset1 = vec2f(hash2(starCell1 + 1.3), hash2(starCell1 + 7.9)) - 0.5;
+            let dStar1 = length(starLocal1 - offset1 * 0.65);
+            let twinkle1 = 0.58 + 0.42 * sin(t * 1.8 + starRnd1 * 62.8);
+            let starCol1 = mix(vec3f(0.75, 0.84, 1.0), cream, fract(starRnd1 * 19.3));
+            color += starCol1 * exp(-dStar1 * dStar1 * 165.0) * twinkle1 * 0.85;
+        }
+        let starDrift2 = p + vec2f(t * 1.7, t * 0.6);
+        let starCell2 = floor(starDrift2 / 36.0);
+        let starLocal2 = fract(starDrift2 / 36.0) - 0.5;
+        let starRnd2 = hash2(starCell2 + 41.7);
+        if (starRnd2 > 0.88) {
+            let offset2 = vec2f(hash2(starCell2 + 5.1), hash2(starCell2 + 9.4)) - 0.5;
+            let dStar2 = length(starLocal2 - offset2 * 0.65);
+            color += vec3f(0.65, 0.75, 1.0) * exp(-dStar2 * dStar2 * 180.0) * 0.52;
+        }
+
+        // 2. Astrometrics orbital arcs framing the center workspace.
+        let orbScale = max(minDim * 0.37, 1.0);
+        let orb1 = rot2(0.28 + t * 0.012) * (rel / orbScale);
+        let orb2 = rot2(-0.34 - t * 0.009) * (rel / orbScale);
+        let ell1 = abs(length(vec2f(orb1.x * 0.62, orb1.y * 1.35)) - 0.95) * orbScale;
+        let ell2 = abs(length(vec2f(orb2.x * 0.55, orb2.y * 1.55)) - 1.12) * orbScale;
+        let sectorCol = mix(periwinkle, commsCyan, inVoice * 0.75);
+        color += mix(sectorCol, redAlert, alert * 0.65) * (exp(-ell1 * 0.75) * 0.36 + exp(-ell1 * 0.25) * 0.08);
+        color += mix(lavender, redAlert, alert * 0.65) * (exp(-ell2 * 0.80) * 0.28 + exp(-ell2 * 0.28) * 0.06);
+
+        // 3. 2400s Picard-Era Starfleet Insignia (beveled tips, curved bottom arch & split backing shield).
+        let embScale = max(minDim * 0.23, 1.0);
+        let q = rel / embScale;
+        color += mix(periwinkle, commsCyan, inVoice * 0.7) * exp(-dot(q, q) * 1.6) * 0.06;
+        if (abs(q.x) <= 0.52 && q.y >= -0.94 && q.y <= 0.90) {
+            let aa = 1.15 / embScale;
+
+            let u = clamp((q.y + 0.865) / 1.325, 0.0, 1.0);
+            let xOuterL = 0.032 - 0.452 * (1.82 * u - 0.82 * u * u);
+            let v = clamp((q.y + 0.865) / 1.190, 0.0, 1.0);
+            let xOuterR = 0.032 + 0.382 * (1.85 * v - 0.85 * v * v);
+
+            let tL = (q.x + 0.420) / 0.520;
+            let tLc = clamp(tL, 0.0, 1.0);
+            let yArchBotL = -0.040 + (1.0 - tL) * 0.500 - 0.055 * (4.0 * tLc * (1.0 - tLc));
+
+            let tR = (q.x - 0.100) / 0.314;
+            let tRc = clamp(tR, 0.0, 1.0);
+            let yArchBotR = -0.040 + tR * 0.365 - 0.045 * (4.0 * tRc * (1.0 - tRc));
+
+            let yArchBot = smax(yArchBotL, yArchBotR, 0.055);
+
+            let dLR = smax(xOuterL - q.x, q.x - xOuterR, 0.068);
+            let dOuter = smax(max(dLR, -0.865 - q.y), q.y - yArchBot, 0.052);
+
+            let xInnerL = xOuterL + 0.066;
+            let xInnerR = xOuterR - 0.066;
+            let yArchTop = yArchBot - 0.105;
+            let dInner = max(smax(xInnerL - q.x, q.x - xInnerR, 0.022), q.y - yArchTop);
+            let dRim = max(dOuter, -dInner);
+            let rimFill = 1.0 - smoothstep(-aa, aa, dRim);
+            let rimGlow = exp(-max(dRim, 0.0) * embScale * 0.40);
+
+            // Split vertical backing shield slabs extending below the chevron wings.
+            let leftSlabX0 = select(-0.355, xOuterL, q.y < yArchBot - 0.02);
+            let yLeftBot = 0.525 + (q.x + 0.355) * (0.295 / 0.427);
+            let dLeftSlab = max(
+                max(leftSlabX0 - q.x, q.x - 0.072),
+                max(-0.78 - q.y, q.y - yLeftBot)
+            );
+            let rightSlabX1 = select(0.356, xOuterR, q.y < yArchBot - 0.02);
+            let yRightBot = 0.525 - (q.x - 0.120) * (0.145 / 0.236);
+            let dRightSlab = max(
+                max(0.120 - q.x, q.x - rightSlabX1),
+                max(-0.78 - q.y, q.y - yRightBot)
+            );
+            let dShield = min(dLeftSlab, dRightSlab);
+            let shieldMask = 1.0 - smoothstep(-aa, aa, dShield);
+
+            var shieldCol = mix(slate * 0.68, commsCyan * 0.72, inVoice * 0.70);
+            var rimCol = mix(mix(slate, periwinkle, 0.32), commsCyan, inVoice * 0.75);
+            shieldCol = mix(shieldCol, redAlert * 0.75, alert * (0.45 + 0.45 * alertWave));
+            rimCol = mix(rimCol, redAlert, alert * (0.45 + 0.45 * alertWave));
+
+            let shieldLum = 0.30;
+            let rimLum = 0.56;
+            color += shieldCol * shieldMask * shieldLum * (1.0 - rimFill);
+            color = mix(color, rimCol * rimLum, rimFill * 0.94);
+            color += rimCol * rimGlow * 0.20;
+        }
+
+        // 4. Subtle Okudagram micro-telemetry block in upper-right canvas.
+        let okuR = p - vec2f(size.x - 210.0, 96.0);
+        if (okuR.x >= 0.0 && okuR.x < 176.0 && okuR.y >= 0.0 && okuR.y < 50.0) {
+            let cSize = vec2f(22.0, 10.0);
+            let cell = floor(okuR / cSize);
+            let local = fract(okuR / cSize) * cSize - cSize * 0.5;
+            let boxMask = 1.0 - smoothstep(-0.5, 0.7, sdRoundBox(local, cSize * 0.5 - vec2f(2.0), 3.0));
+            let rate = 1.1 + chatter * 4.0;
+            let rnd = hash2(cell + floor(t * rate) * 0.23);
+            let litCell = step(0.45 - chatter * 0.20, rnd);
+            color += lcarsCol(u32(cell.x + cell.y * 3.0)) * boxMask * mix(0.10, 0.40, litCell);
+        }
+
+        // 5. Message-Box Warp-Field Harmonic Waves (smooth send light pulse + amplified waves).
+        let scopeY = size.y - 44.0;
+        let nx = (p.x - center.x) / max(size.x * 0.44, 1.0);
+        let scopeMask = exp(-nx * nx * 1.8);
+        let amp1 = 8.5 + chatter * 6.0 + sentEnv * 19.0;
+        let amp2 = 6.5 + sentEnv * 15.0;
+        let amp3 = 4.5 + sentEnv * 12.0;
+
+        let yWave1 = scopeY + sin(p.x * 0.022 - t * 2.1) * amp1 * cos(p.x * 0.007 + t * 0.65);
+        let yWave2 = scopeY + sin(p.x * 0.031 + t * 1.8 + 1.2) * amp2;
+        let yWave3 = scopeY + sin(p.x * 0.016 - t * 2.8 + 2.4) * amp3;
+
+        let dW1 = abs(p.y - yWave1);
+        let dW2 = abs(p.y - yWave2);
+        let dW3 = abs(p.y - yWave3);
+
+        let wave1 = (exp(-dW1 * 0.45) * (0.55 + sentEnv * 0.40) + exp(-dW1 * 0.12) * (0.14 + sentBloom * 0.36)) * scopeMask;
+        let wave2 = (exp(-dW2 * 0.50) * (0.50 + sentEnv * 0.42) + exp(-dW2 * 0.13) * (0.12 + sentBloom * 0.38)) * scopeMask;
+        let wave3 = exp(-dW3 * 0.48) * scopeMask * (0.16 + sentEnv * 0.46);
+
+        // Soft full-box light pulse + dual outward-sweeping light crests on send.
+        let crestDist = abs(abs(nx) - sAge * 0.65);
+        let sendCrest = exp(-crestDist * crestDist * 14.0) * sentBloom;
+        let boxBloom = exp(-abs(p.y - scopeY) * 0.032) * scopeMask * (sentBloom * 0.34 + sendCrest * 0.40);
+
+        let w1Col = mix(amber, cream, sentEnv * 0.45);
+        let w2Col = mix(periwinkle, commsCyan, max(inVoice * 0.85, sentEnv * 0.80));
+        color += mix(w1Col, redAlert, alert * 0.75) * wave1;
+        color += w2Col * wave2;
+        color += mix(cream, commsCyan, 0.5) * (wave3 + boxBloom);
+
+        // 6. UI-Safe Outer-Margin 2400s LCARS Frame Rails (left edge, top edge, right edge).
+        let gap = 4.0;
+        let railW = 6.0;
+        let topEnd = max(size.x - 156.0, 220.0);
+        let leftBot = max(size.y - 62.0, 140.0);
+
+        // Top-left elbow + top horizontal segments (y = 2..8).
+        let dElbow = sdTopLeftElbow(p, 2.0, 8.0, 2.0, 34.0, railW, 64.0, 12.0, 5.0);
+        let topCut1 = 66.0;
+        let topCut2 = topEnd - 110.0;
+        let topCut3 = topEnd - 42.0;
+        let dTopBar = sdPill(p, vec2f(68.0, 5.0), vec2f(topEnd, 5.0), 3.0);
+        let topGaps = min(abs(p.x - topCut2), abs(p.x - topCut3)) - 2.0;
+        let dTopSegs = max(dTopBar, -topGaps);
+
+        // Left outer-edge segmented blocks (x = 2..8, y = 38..leftBot), clear of server icons.
+        let lSeg1End = min(156.0, leftBot - 60.0);
+        let lSeg2End = min(210.0, leftBot - 36.0);
+        let lSeg3End = min(350.0, leftBot - 18.0);
+        let dL1 = sdRect(p, 2.0, 38.0, 8.0, lSeg1End);
+        let dL2 = sdRect(p, 2.0, lSeg1End + gap, 8.0, lSeg2End);
+        let dL3 = sdRect(p, 2.0, lSeg2End + gap, 8.0, lSeg3End);
+        let dL4 = sdPill(p, vec2f(5.0, lSeg3End + gap + 3.0), vec2f(5.0, leftBot), 3.0);
+        // Subtle horizontal LCARS header-seam tick at y = 80px on far-left margin.
+        let dLeftTick = sdPill(p, vec2f(5.0, 80.0), vec2f(12.0, 80.0), 2.0);
+
+        // Right outer-edge segmented blocks (x = size.x - 8..size.x - 2, y = 38..size.y - 16), clear of window controls & scrollbar.
+        let rX0 = size.x - 8.0;
+        let rX1 = size.x - 2.0;
+        let rMidX = size.x - 5.0;
+        let rightBot = max(size.y - 16.0, 140.0);
+        let rSeg1End = min(140.0, rightBot - 90.0);
+        let rSeg2End = min(280.0, rightBot - 50.0);
+        let rSeg3End = min(rightBot - 32.0, rSeg2End + 110.0);
+        let dR1 = sdPill(p, vec2f(rMidX, 40.0), vec2f(rMidX, rSeg1End), 3.0);
+        let dR2 = sdRect(p, rX0, rSeg1End + gap, rX1, rSeg2End);
+        let dR3 = sdRect(p, rX0, rSeg2End + gap, rX1, rSeg3End);
+        let dR4 = sdPill(p, vec2f(rMidX, rSeg3End + gap + 3.0), vec2f(rMidX, rightBot), 3.0);
+        // Subtle horizontal LCARS header-seam tick at y = 80px on far-right margin.
+        let dRightTick = sdPill(p, vec2f(size.x - 12.0, 80.0), vec2f(rMidX, 80.0), 2.0);
+
+        var railCol = amber;
+        var railMask = 0.0;
+        var railLum = 0.80;
+
+        if (p.x < 18.0 && p.y < leftBot + 6.0) {
+            if (p.y < 36.0) {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, dElbow);
+                railCol = mix(periwinkle, commsCyan, inVoice * 0.75);
+                railLum = 0.84;
+            } else if (p.y < lSeg1End + 2.0) {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, min(dL1, dLeftTick));
+                railCol = rose;
+            } else if (p.y < lSeg2End + 2.0) {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, dL2);
+                railCol = amber;
+                railLum = 0.86;
+            } else if (p.y < lSeg3End + 2.0) {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, dL3);
+                railCol = peach;
+            } else {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, dL4);
+                railCol = lavender;
+                railLum = 0.78 + sentEnv * 0.22;
+            }
+        } else if (p.y < 14.0 && p.x >= topCut1 && p.x <= topEnd + 4.0) {
+            railMask = 1.0 - smoothstep(-0.5, 0.7, dTopSegs);
+            if (p.x > topCut3) {
+                railCol = peach;
+                railLum = 0.84 + chatter * 0.16;
+            } else if (p.x > topCut2) {
+                railCol = mix(periwinkle, commsCyan, inVoice * 0.75);
+                railLum = 0.82 + (0.5 + 0.5 * sin(t * 2.0)) * 0.12;
+            } else {
+                railCol = amber;
+                railLum = 0.78;
+            }
+        } else if (p.x > size.x - 18.0 && p.y >= 34.0 && p.y <= rightBot + 4.0) {
+            if (p.y < rSeg1End + 2.0) {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, min(dR1, dRightTick));
+                railCol = mix(periwinkle, commsCyan, inVoice * 0.75);
+                railLum = 0.84 + chatter * 0.16;
+            } else if (p.y < rSeg2End + 2.0) {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, dR2);
+                railCol = lavender;
+                railLum = 0.78;
+            } else if (p.y < rSeg3End + 2.0) {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, dR3);
+                railCol = amber;
+                railLum = 0.84;
+            } else {
+                railMask = 1.0 - smoothstep(-0.5, 0.7, dR4);
+                railCol = peach;
+                railLum = 0.78 + sentEnv * 0.22;
+            }
+        }
+
+        railCol = mix(railCol, redAlert, alert * (0.5 + 0.45 * alertWave));
+        color = mix(color, railCol * railLum, railMask);
+
+        // 7. LCARS Curved `[` `]` Cursor Brackets.
+        if (length(sunbird.mouse) > 1.0) {
+            let mPos = sunbird.mouse / s;
+            let md = sunbird.mouse_down;
+            let bw = 20.0 - 6.0 * md;
+            let bh = 15.0 - 2.5 * md;
+            let dCurL = sdBracket(p, mPos.x - bw, mPos.y, 8.0, bh, 2.2, 2.2, 4.5, 2.5, 1.0);
+            let dCurR = sdBracket(p, mPos.x + bw, mPos.y, 8.0, bh, 2.2, 2.2, 4.5, 2.5, -1.0);
+            let mCurL = 1.0 - smoothstep(-0.5, 0.7, dCurL);
+            let mCurR = 1.0 - smoothstep(-0.5, 0.7, dCurR);
+
+            let tickL = 1.0 - smoothstep(-0.5, 0.7, sdPill(
+                p,
+                vec2f(mPos.x - bw - 4.5, mPos.y - 3.5),
+                vec2f(mPos.x - bw - 4.5, mPos.y + 3.5),
+                1.2
+            ));
+            let tickR = 1.0 - smoothstep(-0.5, 0.7, sdPill(
+                p,
+                vec2f(mPos.x + bw + 4.5, mPos.y - 3.5),
+                vec2f(mPos.x + bw + 4.5, mPos.y + 3.5),
+                1.2
+            ));
+
+            let colL = mix(amber, cream, md * 0.75);
+            let colR = mix(periwinkle, commsCyan, md * 0.75);
+            let glow = exp(-length(p - mPos) * 0.032) * (0.08 + 0.12 * md);
+
+            color += mix(amber, commsCyan, md * 0.5) * glow;
+            color = mix(color, colL * (0.72 + 0.25 * md), mCurL);
+            color = mix(color, colR * (0.72 + 0.25 * md), mCurR);
+            color = mix(color, colR * 0.70, tickL);
+            color = mix(color, colL * 0.70, tickR);
+        }
+
+        color *= 0.84 + 0.16 * sunbird.focused;
+        return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
+    }
+}
